@@ -31,3 +31,8 @@ export function renderCatalogTitleLink(title) {
   const text = title.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   return `<a href="${href}" style="color: inherit; text-decoration: inherit">${text}</a>`;
 }
+
+/** Return a detached copy for the catalog-only browser bundle. */
+export function catalogEntries() {
+  return Array.from(gamePaths.entries());
+}
