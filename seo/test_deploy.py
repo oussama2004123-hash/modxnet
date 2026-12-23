@@ -105,24 +105,71 @@ class TemplateTest(unittest.TestCase):
             self.run_update(False)
         self.assertIn(HOOK, (self.root / 'index.html').read_bytes())
 
-    def test_only_expected_pm2_application_is_reloaded(self):
-        self.enter(mock.patch.object(Path, 'is_socket', return_value=True))
-        self.enter(mock.patch.object(deploy.shutil, 'which', return_value='/usr/bin/pm2'))
-        self.enter(mock.patch.object(Path, 'resolve', return_value=self.root))
-        self.enter(mock.patch.object(subprocess, 'check_output', side_effect=['1122', '2233']))
-        self.enter(mock.patch.object(deploy.time, 'sleep'))
-        runner = self.enter(mock.patch.object(subprocess, 'run'))
-        self.assertIn('RELOADED', deploy.attempt_reload(self.root))
-        self.assertEqual(runner.call_count, 1)
-        self.assertEqual(runner.call_args[0][0], ['pm2', 'reload', 'modxnet'])
+    def test_pm2_table_extracts_only_online_app_ids(self):
+        meta = """│ id │ name   │ namespace │ version │ mode │ pid │ uptime │ status │
+│ 0  │ server │ default   │ 1       │ fork │ 252 │ 12h    │ online │
+│ 8  │ tasks  │ default   │ 1       │ fork │ 275 │ 10m    │ stopped │
+│ id │ module │ pid │ status │
+│ 4  │ helper │ 300 │ online │"""
+        self.assertEqual(deploy.pm2_table(meta), [('0', '252')])
+        self.assertEqual(deploy.pm2_table('| id | name | pid | status |\n| 2 | abc | 123 | \x1b[32monline\x1b[0m |'),
+                         [('2', '123')])
+        self.assertEqual(deploy.pm2_table('| id | name | status |\n| 2 | server | online |'), [])
 
-    def test_no_unverified_reload(self):
+    def setup_metadata(self):
         self.enter(mock.patch.object(Path, 'is_socket', return_value=True))
-        self.enter(mock.patch.object(deploy.shutil, 'which', return_value='/usr/bin/pm2'))
-        self.enter(mock.patch.object(subprocess, 'check_output', return_value=str(os.getpid())))
+        self.enter(mock.patch.object(deploy.shutil, 'which', return_value='present'))
+        self.enter(mock.patch.object(deploy, 'belongs_to_project', side_effect=lambda root, pid: pid in ('1122','2233')))
+        return self.enter(mock.patch.object(deploy, 'metadata'))
+
+    def test_different_name_and_only_matching_listener(self):
+        reader = self.setup_metadata()
+        listing = '| id | name | pid | status |\n| 0 | server | 1122 | online |\n| 1 | app | 5566 | online |'
+        reader.side_effect = [listing, 'LISTEN users:(("node",pid=1122,fd=18))\nLISTEN users:(("node",pid=5566,fd=1))']
+        self.assertEqual(deploy.find_server(self.root), (('0', '1122'), ''))
+        self.assertEqual(reader.call_args_list, [
+            mock.call('pm2', 'ls', '--no-color'), mock.call('ss', '-H', '-ltnp')])
+
+    def test_no_unverified_or_ambiguous_reload(self):
+        reader = self.setup_metadata()
+        listing = '| id | name | pid | status |\n| 0 | api | 1122 | online |\n| 1 | worker | 2233 | online |'
         runner = self.enter(mock.patch.object(subprocess, 'run'))
-        self.assertIn('UNCONFIRMED', deploy.attempt_reload(self.root))
+        for ports in ('', 'pid=7000,', 'pid=1122, pid=2233,', 'pid=11220,'):
+            reader.side_effect = [listing, ports]
+            before = deploy.find_server(self.root)
+            self.assertIsNone(before[0])
+            self.assertIn('SKIPPED', deploy.attempt_reload(self.root, before))
         runner.assert_not_called()
+
+    def test_only_matching_numeric_id_is_reloaded_and_verified(self):
+        self.enter(mock.patch.object(deploy.time, 'sleep'))
+        before = (('0', '1122'), '')
+        after = (('0', '2233'), '')
+        self.enter(mock.patch.object(deploy, 'find_server', side_effect=[before, after, after]))
+        runner = self.enter(mock.patch.object(subprocess, 'run'))
+        self.assertIn('RELOADED', deploy.attempt_reload(self.root, before))
+        self.assertEqual(runner.call_count, 1)
+        self.assertEqual(runner.call_args[0][0], ['pm2', 'reload', '0'])
+
+    def test_changed_pid_aborts_reload(self):
+        self.enter(mock.patch.object(deploy, 'find_server', return_value=(('2','2233'),'')))
+        runner = self.enter(mock.patch.object(subprocess, 'run'))
+        self.assertIn('SKIPPED', deploy.attempt_reload(self.root, (('2','1122'),'')))
+        runner.assert_not_called()
+
+    def test_stale_pid_cannot_report_success(self):
+        self.enter(mock.patch.object(deploy.time, 'sleep'))
+        before = (('2','1122'),'')
+        self.enter(mock.patch.object(deploy, 'find_server', return_value=before))
+        self.enter(mock.patch.object(subprocess, 'run'))
+        self.assertIn('UNCONFIRMED', deploy.attempt_reload(self.root, before))
+
+    def test_metadata_failure_is_nonfatal(self):
+        self.setup_metadata().side_effect = subprocess.TimeoutExpired('pm2', 10)
+        self.assertIsNone(deploy.find_server(self.root)[0])
+
+    def test_non_node_process_excluded(self):
+        self.assertFalse(deploy.belongs_to_project(Path.cwd().resolve(), str(os.getpid())))
 
 
 if __name__ == '__main__':

@@ -144,35 +144,90 @@ def update(root, hook, enable):
     return True
 
 
-def attempt_reload(root):
-    # This project uses one PM2 application. Check all its PIDs against the
-    # deployment directory before touching it. Never restart other services.
-    def verified_pids():
-        output = subprocess.check_output(['pm2', 'pid', 'modxnet'], stderr=subprocess.DEVNULL,
-                                         text=True, timeout=10)
-        pids = output.split()
-        if not pids or any(re.fullmatch(r'[1-9]\d*', pid) is None for pid in pids):
-            return set()
-        if not all((Path('/proc') / pid / 'cwd').resolve(strict=True) == root for pid in pids):
-            return set()
-        return set(pids)
+def pm2_table(text):
+    """Read only numeric IDs/PIDs and state from the PM2 app table."""
+    columns = None
+    pairs = []
+    text = re.sub(r'\x1b\[[0-9;]*m', '', text)
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith(('│', '|')):
+            continue
+        values = [part.strip().lower() for part in line.strip('│|').replace('|', '│').split('│')]
+        if values and values[0] == 'id':
+            columns = None
+            if all(key in values for key in ('name', 'pid', 'status')):
+                columns = (values.index('pid'), values.index('status'))
+            continue
+        if not columns or len(values) <= max(columns):
+            continue
+        app_id, pid, state = values[0], values[columns[0]], values[columns[1]]
+        if state == 'online' and re.fullmatch('[0-9]+', app_id) and re.fullmatch('[1-9][0-9]*', pid):
+            pairs.append((app_id, pid))
+    return pairs
 
-    pm2_home = Path(os.environ.get('PM2_HOME', Path.home() / '.pm2'))
-    if not (pm2_home / 'rpc.sock').is_socket() or not shutil.which('pm2'):
-        return 'RELOAD UNCONFIRMED: the modxnet PM2 owner must reload the application.'
+
+def belongs_to_project(root, pid):
+    proc = Path('/proc') / pid
     try:
-        before = verified_pids()
-        if not before:
-            return 'RELOAD UNCONFIRMED: PM2 app directory was not verified.'
-        subprocess.run(['pm2', 'reload', 'modxnet'], check=True, stdout=subprocess.DEVNULL,
-                       stderr=subprocess.DEVNULL, timeout=45)
-        time.sleep(2)
-        after = verified_pids()
-        if after and not after.intersection(before):
-            return 'RELOADED PM2 modxnet - new process verified.'
+        return ((proc / 'cwd').resolve(strict=True) == root
+                and (proc / 'exe').resolve(strict=True).name in ('node', 'nodejs'))
+    except (OSError, RuntimeError):
+        return False
+
+
+def metadata(*cmd):
+    return subprocess.check_output(cmd, timeout=10, stderr=subprocess.DEVNULL,
+                                   encoding='utf-8', errors='replace')
+
+
+def find_server(root):
+    """An eligible target must be a unique live Node listener in this checkout."""
+    pm2_home = Path(os.environ.get('PM2_HOME', Path.home() / '.pm2'))
+    try:
+        if not (pm2_home / 'rpc.sock').is_socket() or not shutil.which('pm2'):
+            return None, 'PM2 unavailable for this user'
+        entries = pm2_table(metadata('pm2', 'ls', '--no-color'))
+        if not entries:
+            return None, 'no online PM2 entries with a PID'
+        if not shutil.which('ss'):
+            return None, 'listener check unavailable'
+        # Listening sockets only. No HTTP requests, active connections or logs.
+        listening = set(re.findall(r'\bpid=([1-9][0-9]*)\b', metadata('ss', '-H', '-ltnp')))
+        in_project = [(i, pid) for i, pid in entries if belongs_to_project(root, pid)]
+        matches = [(i, pid) for i, pid in in_project if pid in listening]
+        if len(matches) != 1:
+            return None, 'PM2 online={}, project Node={}, project listeners={}'.format(
+                len(entries), len(in_project), len(matches))
+        target = matches[0]
+        if sum(i == target[0] or pid == target[1] for i, pid in entries) != 1:
+            return None, 'ambiguous PM2 identity'
+        return target, ''
     except (OSError, subprocess.SubprocessError):
-        pass
-    return 'RELOAD UNCONFIRMED: check pm2 pid modxnet.'
+        return None, 'service metadata unavailable'
+
+
+def attempt_reload(root, before):
+    target, reason = before
+    if target is None:
+        return 'RELOAD SKIPPED - ' + reason
+    current, _ = find_server(root)
+    if current != target:
+        return 'RELOAD SKIPPED - process changed during deployment'
+    app_id, old_pid = target
+    try:
+        subprocess.run(['pm2', 'reload', app_id], check=True, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL, timeout=45)
+    except (OSError, subprocess.SubprocessError):
+        return 'RELOAD UNCONFIRMED - PM2 id ' + app_id
+    previous = None
+    for _ in range(6):
+        time.sleep(1)
+        current, _ = find_server(root)
+        if current and current == previous and current[0] == app_id and current[1] != old_pid:
+            return 'RELOADED PM2 id ' + app_id + ' - new listening process verified.'
+        previous = current
+    return 'RELOAD UNCONFIRMED - no stable new listener for PM2 id ' + app_id
 
 
 def main():
@@ -182,11 +237,12 @@ def main():
     os.chdir(root)
     hook = git('cat-file', 'blob', sys.argv[1] + ':seo/catalog-hook.html')
     enable = sys.argv[2] == 'apply'
+    before = find_server(root)
     changed = update(root, hook, enable)
     print(('APPLIED' if enable else 'REMOVED') if changed else 'ALREADY IN REQUESTED STATE',
           '- both catalog templates checked.')
     if changed:
-        status = attempt_reload(root)
+        status = attempt_reload(root, before)
         print(status)
         if not status.startswith('RELOADED '):
             sys.exit(2)
