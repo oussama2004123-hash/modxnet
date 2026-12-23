@@ -1,6 +1,5 @@
 """Offline deployment tests. Uses temporary, synthetic pages exclusively."""
 import os
-import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,6 +7,7 @@ from unittest import mock
 
 import deploy
 
+V1 = Path(__file__).with_name('catalog-hook-v1.html').read_bytes()
 HOOK = Path(__file__).with_name('catalog-hook.html').read_bytes()
 
 
@@ -31,14 +31,14 @@ class TemplateTest(unittest.TestCase):
         return patch.start()
 
     def run_update(self, enable=True):
-        return deploy.update(self.root, HOOK, enable)
+        return deploy.update(self.root, (V1, HOOK), 'apply' if enable else 'remove')
 
     def assert_originals(self):
         for name, body in self.pages.items():
             self.assertEqual((self.root / name).read_bytes(), body)
             self.assertEqual(os.stat(self.root / name).st_mode & 0o777, 0o640)
 
-    def test_install_rerun_and_rollback(self):
+    def test_install_rerun_and_removal(self):
         self.assertTrue(self.run_update())
         for name, original in self.pages.items():
             data = (self.root / name).read_bytes()
@@ -59,7 +59,9 @@ class TemplateTest(unittest.TestCase):
             self.assertNotEqual(b, b'\xff')
             return b
         self.enter(mock.patch.object(os, 'pread', side_effect=boundary_read))
+        self.install_old()
         self.run_update()
+        self.rollback()
         self.run_update(False)
         self.assert_originals()
 
@@ -105,71 +107,70 @@ class TemplateTest(unittest.TestCase):
             self.run_update(False)
         self.assertIn(HOOK, (self.root / 'index.html').read_bytes())
 
-    def test_pm2_table_extracts_only_online_app_ids(self):
-        meta = """│ id │ name   │ namespace │ version │ mode │ pid │ uptime │ status │
-│ 0  │ server │ default   │ 1       │ fork │ 252 │ 12h    │ online │
-│ 8  │ tasks  │ default   │ 1       │ fork │ 275 │ 10m    │ stopped │
-│ id │ module │ pid │ status │
-│ 4  │ helper │ 300 │ online │"""
-        self.assertEqual(deploy.pm2_table(meta), [('0', '252')])
-        self.assertEqual(deploy.pm2_table('| id | name | pid | status |\n| 2 | abc | 123 | \x1b[32monline\x1b[0m |'),
-                         [('2', '123')])
-        self.assertEqual(deploy.pm2_table('| id | name | status |\n| 2 | server | online |'), [])
+    def install_old(self):
+        for name, body in self.pages.items():
+            tag = body.lower().rindex(b'</body>')
+            (self.root / name).write_bytes(body[:tag] + V1 + body[tag:])
 
-    def setup_metadata(self):
-        self.enter(mock.patch.object(Path, 'is_socket', return_value=True))
-        self.enter(mock.patch.object(deploy.shutil, 'which', return_value='present'))
-        self.enter(mock.patch.object(deploy, 'belongs_to_project', side_effect=lambda root, pid: pid in ('1122','2233')))
-        return self.enter(mock.patch.object(deploy, 'metadata'))
+    def rollback(self):
+        return deploy.update(self.root, (V1, HOOK), 'rollback')
 
-    def test_different_name_and_only_matching_listener(self):
-        reader = self.setup_metadata()
-        listing = '| id | name | pid | status |\n| 0 | server | 1122 | online |\n| 1 | app | 5566 | online |'
-        reader.side_effect = [listing, 'LISTEN users:(("node",pid=1122,fd=18))\nLISTEN users:(("node",pid=5566,fd=1))']
-        self.assertEqual(deploy.find_server(self.root), (('0', '1122'), ''))
-        self.assertEqual(reader.call_args_list, [
-            mock.call('pm2', 'ls', '--no-color'), mock.call('ss', '-H', '-ltnp')])
+    def snapshot(self):
+        return {name: (self.root / name).read_bytes() for name in self.pages}
 
-    def test_no_unverified_or_ambiguous_reload(self):
-        reader = self.setup_metadata()
-        listing = '| id | name | pid | status |\n| 0 | api | 1122 | online |\n| 1 | worker | 2233 | online |'
-        runner = self.enter(mock.patch.object(subprocess, 'run'))
-        for ports in ('', 'pid=7000,', 'pid=1122, pid=2233,', 'pid=11220,'):
-            reader.side_effect = [listing, ports]
-            before = deploy.find_server(self.root)
-            self.assertIsNone(before[0])
-            self.assertIn('SKIPPED', deploy.attempt_reload(self.root, before))
-        runner.assert_not_called()
+    def test_upgrade_from_v1_and_restore_on_repeat(self):
+        self.install_old()
+        old = self.snapshot()
+        self.assertTrue(self.run_update())
+        for name, page in self.snapshot().items():
+            self.assertEqual(page, old[name].replace(V1, HOOK))
+            self.assertEqual((self.root / name).stat().st_mode & 0o777, 0o640)
+        self.assertFalse(self.run_update())
+        self.assertTrue(self.rollback())
+        self.assertFalse(self.rollback())
+        self.assertEqual(old, self.snapshot())
 
-    def test_only_matching_numeric_id_is_reloaded_and_verified(self):
-        self.enter(mock.patch.object(deploy.time, 'sleep'))
-        before = (('0', '1122'), '')
-        after = (('0', '2233'), '')
-        self.enter(mock.patch.object(deploy, 'find_server', side_effect=[before, after, after]))
-        runner = self.enter(mock.patch.object(subprocess, 'run'))
-        self.assertIn('RELOADED', deploy.attempt_reload(self.root, before))
-        self.assertEqual(runner.call_count, 1)
-        self.assertEqual(runner.call_args[0][0], ['pm2', 'reload', '0'])
+    def test_rollback_keeps_clean_templates_clean(self):
+        self.assertFalse(self.rollback())
+        self.assert_originals()
 
-    def test_changed_pid_aborts_reload(self):
-        self.enter(mock.patch.object(deploy, 'find_server', return_value=(('2','2233'),'')))
-        runner = self.enter(mock.patch.object(subprocess, 'run'))
-        self.assertIn('SKIPPED', deploy.attempt_reload(self.root, (('2','1122'),'')))
-        runner.assert_not_called()
+    def test_interrupted_upgrade_restores_v1_in_both_templates(self):
+        self.install_old()
+        old = self.snapshot()
+        replace = os.replace
+        def swap(source, dest):
+            if dest.name == 'all-games.html':
+                raise OSError('simulated interruption')
+            return replace(source, dest)
+        self.enter(mock.patch.object(os, 'replace', side_effect=swap))
+        with self.assertRaises(OSError):
+            self.run_update()
+        self.assertEqual(old, self.snapshot())
+        self.assertFalse(list(self.root.glob('.mx-catalog-*')))
 
-    def test_stale_pid_cannot_report_success(self):
-        self.enter(mock.patch.object(deploy.time, 'sleep'))
-        before = (('2','1122'),'')
-        self.enter(mock.patch.object(deploy, 'find_server', return_value=before))
-        self.enter(mock.patch.object(subprocess, 'run'))
-        self.assertIn('UNCONFIRMED', deploy.attempt_reload(self.root, before))
+    def test_mixed_partial_upgrade_converges(self):
+        self.install_old()
+        path = self.root / 'index.html'
+        path.write_bytes(path.read_bytes().replace(V1, HOOK))
+        self.assertTrue(self.run_update())
+        self.assertFalse(self.run_update())
+        self.assertTrue(all(body.count(HOOK) == 1 and V1 not in body for body in self.snapshot().values()))
 
-    def test_metadata_failure_is_nonfatal(self):
-        self.setup_metadata().side_effect = subprocess.TimeoutExpired('pm2', 10)
-        self.assertIsNone(deploy.find_server(self.root)[0])
+    def test_altered_old_hook_stops_upgrade_without_writing(self):
+        self.install_old()
+        path = self.root / 'all-games.html'
+        path.write_bytes(path.read_bytes().replace(b'mx-catalog', b'xx-catalog'))
+        old = self.snapshot()
+        with self.assertRaises(ValueError):
+            self.run_update()
+        self.assertEqual(old, self.snapshot())
 
-    def test_non_node_process_excluded(self):
-        self.assertFalse(deploy.belongs_to_project(Path.cwd().resolve(), str(os.getpid())))
+    def test_invalid_release_or_unrecognized_action_is_rejected(self):
+        for pair, action in [((V1, V1), 'apply'), ((HOOK, V1), 'apply'),
+                             ((V1, HOOK), 'other'), ((V1, HOOK + b' '), 'apply')]:
+            with self.assertRaises(ValueError):
+                deploy.update(self.root, pair, action)
+        self.assert_originals()
 
 
 if __name__ == '__main__':
