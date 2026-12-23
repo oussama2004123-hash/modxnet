@@ -242,7 +242,7 @@ def publish_files(folder, files):
     return True
 
 
-def check_public(key):
+def check_public(key, expected=None):
     # Check only the new guide URLs, no redirects, cookies, logs or other pages.
     suffix = key.rsplit('.', 1)[1]
     target = '/' + GUIDE_ROOT + '/' + (key[:-10] if key.endswith('index.html') else key)
@@ -255,9 +255,24 @@ def check_public(key):
                 return target + ' HTTP ' + str(response.status)
             if response.headers.get_content_type() not in MEDIA[suffix]:
                 return target + ' MIME'
-            for value in PREFIXES[suffix]:
+            marker = PREFIXES[suffix]
+            for value in marker:
                 if response.read(1) != bytes([value]):
                     return target + ' MARKER'
+            if expected is not None:
+                # Each guide has a different title and canonical URL. Verify the exact
+                # release up to its canonical link, without relying on a shared marker.
+                # CDNs can add tags later in the document.
+                if suffix == 'html':
+                    canonical = ('<link rel="canonical" href="https://modxnet.com' + target + '">').encode()
+                    if canonical not in expected:
+                        return target + ' CANONICAL'
+                    expected = expected[:expected.index(canonical) + len(canonical)]
+                for value in expected[len(marker):]:
+                    if response.read(1) != bytes([value]):
+                        return target + ' CONTENT'
+                if suffix != 'html' and response.read(1):
+                    return target + ' LENGTH'
     except (OSError, http.client.HTTPException):
         return target + ' CONNECTION'
     finally:
@@ -265,11 +280,12 @@ def check_public(key):
     return None
 
 
-def confirm_public(files):
+def confirm_public(files, match_release=False):
     keys = [x for x in files if x != STAMP]
     for attempt in range(2):
         with ThreadPoolExecutor(max_workers=3) as pool:
-            problems = [x for x in pool.map(check_public, keys) if x]
+            checks = pool.map(check_public, keys, [files[k] if match_release else None for k in keys])
+            problems = [x for x in checks if x]
         if not problems:
             return
         if not attempt:
@@ -283,6 +299,18 @@ def guide_release(root, rev, command):
              git('cat-file', 'blob', rev + ':seo/guides/catalog-hook-v3.html'))
     require(hooks[1].count(b'/game-guides/') >= 1 and b'Game Guides' in hooks[1],
             'Invalid guide entry.')
+    if command in ('link-guides', 'unlink-guides'):
+        # The separate static host now owns these URLs. Never create, read or
+        # delete a local guides directory in either of these two modes.
+        if command == 'link-guides':
+            confirm_public(files, match_release=True)
+            print('GUIDES HTTPS OK - 14 titles and canonical URLs, CSS and sitemap.')
+            changed = update(root, hooks, 'apply', markers=GUIDE_MARKERS)
+            print('LINKED V3' if changed else 'ALREADY LINKED V3', '- both catalog templates checked.')
+        else:
+            update(root, hooks, 'rollback', markers=GUIDE_MARKERS)
+            print('RESTORED V2 - guide hosting unchanged.')
+        return
     folder = root / GUIDE_ROOT
     with ExitStack() as stack:
         handle = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
@@ -322,10 +350,10 @@ def guide_release(root, rev, command):
 def main():
     labels = {'apply': 'APPLIED V2', 'rollback': 'RESTORED V1', 'remove': 'REMOVED'}
     require(len(sys.argv) == 3 and re.fullmatch('[0-9a-f]{40}', sys.argv[1])
-            and sys.argv[2] in (*labels, 'guides', 'guides-rollback'), 'Expected release SHA and valid action.')
+            and sys.argv[2] in (*labels, 'guides', 'guides-rollback', 'link-guides', 'unlink-guides'), 'Expected release SHA and valid action.')
     root = Path(git('rev-parse', '--show-toplevel').decode().strip()).resolve()
     os.chdir(root)
-    if sys.argv[2] in ('guides', 'guides-rollback'):
+    if sys.argv[2] in ('guides', 'guides-rollback', 'link-guides', 'unlink-guides'):
         return guide_release(root, sys.argv[1], sys.argv[2])
     hooks = tuple(git('cat-file', 'blob', sys.argv[1] + ':seo/' + name)
                   for name in ('catalog-hook-v1.html', 'catalog-hook.html'))

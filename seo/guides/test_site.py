@@ -147,6 +147,69 @@ class Delivery(unittest.TestCase):
         for name,data in self.old.items():
             self.assertEqual((self.root/name).read_bytes(),data)
 
+    def test_edge_link_only(self):
+        with patch.object(deploy,'publish_files',side_effect=AssertionError), \
+             patch.object(deploy,'retire',side_effect=AssertionError), \
+             patch.object(deploy,'owned_site',side_effect=AssertionError):
+            self.run_guide('link-guides')
+            self.assertFalse(self.folder.exists())
+            self.assertEqual(set(FakeConnection.calls),set(PAGES)|{build.GUIDES+'guide.css',build.GUIDES+'sitemap.xml'})
+            self.assertEqual(len(FakeConnection.calls),16)
+            self.run_guide('link-guides')
+            for name,data in self.old.items():
+                self.assertEqual((self.root/name).read_bytes(),data.replace(self.v2,self.v3))
+            FakeConnection.status=404
+            self.run_guide('unlink-guides')
+            self.assertEqual(len(FakeConnection.calls),32)
+            self.assertFalse(self.folder.exists())
+            self.old_pages()
+
+    def test_missing_redirect_or_mismatched_asset_blocks_entry(self):
+        for status in (404, 301, 503):
+            FakeConnection.status=status
+            with self.assertRaises(ValueError):
+                self.run_guide('link-guides')
+            self.assertFalse(self.folder.exists())
+            self.old_pages()
+        FakeConnection.status=200
+        for name,wrong in [('steam-link/index.html',FILES['index.html']),
+                           ('guide.css',FILES['guide.css']+b' '),
+                           ('sitemap.xml',FILES['sitemap.xml'].replace(b'beamng',b'other'))]:
+            with patch.dict(FILES,{name:wrong}):
+                with self.assertRaises(ValueError):
+                    self.run_guide('link-guides')
+            self.old_pages()
+
+    def test_edited_vps_never_overwritten_by_edge_install(self):
+        after=self.root/'index.html'
+        other=after.read_bytes().replace(b'mx-catalog',b'mz-catalog')
+        after.write_bytes(other)
+        with self.assertRaises(ValueError):
+            self.run_guide('link-guides')
+        self.assertEqual(after.read_bytes(),other)
+        self.assertEqual((self.root/'all-games.html').read_bytes(),self.old['all-games.html'])
+
+    def test_existing_local_directory_preserved_by_link_and_unlink(self):
+        self.folder.mkdir()
+        path=self.folder/'fixture'
+        path.write_bytes(b'keep')
+        self.run_guide('link-guides')
+        self.run_guide('unlink-guides')
+        self.assertEqual(path.read_bytes(),b'keep')
+        self.old_pages()
+
+    def test_only_one_missing_page_prevents_any_template_writes(self):
+        original=deploy.check_public
+        def one_failure(key,expected=None):
+            if key=='beamng-drive-mobile/index.html':
+                return 'test HTTP 404'
+            return original(key,expected)
+        with patch.object(deploy,'check_public',side_effect=one_failure):
+            with self.assertRaisesRegex(ValueError,'404'):
+                self.run_guide('link-guides')
+        self.old_pages()
+        self.assertFalse(self.folder.exists())
+
     def test_install_verify_repeat_rollback(self):
         self.run_guide()
         self.assertEqual(len(FakeConnection.calls),16)
