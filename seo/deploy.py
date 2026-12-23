@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Upgrade or restore the catalog module on a Linux VPS, without loading page bodies."""
 import fcntl
+import hashlib
+import http.client
+import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 import os
 import re
 import stat
@@ -105,9 +110,9 @@ def stage(record, desired, stack):
     return tmp
 
 
-def update(root, hooks, action):
+def update(root, hooks, action, markers=MARKERS, lock=None):
     require(len(hooks) == 2 and len(hooks[0]) != len(hooks[1]), 'Invalid upgrade pair.')
-    for hook, start in zip(hooks, MARKERS):
+    for hook, start in zip(hooks, markers):
         require(hook.startswith(start) and hook.endswith(END) and hook.count(b'\n') == 1
                 and hook.lower().count(b'</script') == 1 and len(hook) < 16000, 'Invalid catalog module.')
     require(action in ('apply', 'rollback', 'remove'), 'Invalid action.')
@@ -120,15 +125,19 @@ def update(root, hooks, action):
         return b''
 
     with ExitStack() as stack:
-        directory = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
-        stack.callback(os.close, directory)
-        fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        directory = lock
+        if directory is None:
+            directory = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+            stack.callback(os.close, directory)
+            fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
         records = []
         for name in TARGETS:
             path = root / name
             fd = os.open(path, os.O_NOFOLLOW | os.O_RDONLY | os.O_NONBLOCK)
             stack.callback(os.close, fd)
             records.append(inspect_target(path, fd, hooks))
+        if markers == GUIDE_MARKERS:
+            require(all(r[4] for r in records), 'Catalog changed during guide installation.')
         changes = [(r, stage(r, target(r[4]), stack)) for r in records if r[4] != target(r[4])]
         if not changes:
             return False
@@ -154,12 +163,170 @@ def update(root, hooks, action):
     return True
 
 
+GUIDE_MARKERS = (MARKERS[1], b'<script id="mx-catalog-links-v3" type="module">')
+GUIDE_ROOT = 'game-guides'
+STAMP = '.mx-guides-v3'
+PREFIXES = {
+    'html': b'<!doctype html><!-- mx-guides-v3 -->',
+    'css': b'/* mx-guides-v3 */',
+    'xml': b'<?xml version="1.0" encoding="UTF-8"?>\n<!-- mx-guides-v3 -->',
+}
+MEDIA = {'html': ('text/html',), 'css': ('text/css',), 'xml': ('text/xml', 'application/xml')}
+
+
+def public_payload(rev):
+    manifest = git('cat-file', 'blob', rev + ':seo/guides/manifest.json')
+    entries = json.loads(manifest)
+    require(isinstance(entries, dict) and len(entries) == 16
+            and {'guide.css', 'sitemap.xml', 'index.html'} <= entries.keys(), 'Unexpected guide manifest.')
+    payload = {}
+    for name, digest in entries.items():
+        require(re.fullmatch(r'(?:[a-z0-9]+(?:-[a-z0-9]+)*/)?index\.html|guide\.css|sitemap\.xml', name),
+                'Unexpected guide path.')
+        data = git('cat-file', 'blob', rev + ':seo/guides/public/' + name)
+        require(hashlib.sha256(data).hexdigest() == digest and
+                data.startswith(PREFIXES[name.rsplit('.', 1)[1]]), 'Invalid guide asset.')
+        payload[name] = data
+    payload[STAMP] = hashlib.sha256(manifest).hexdigest().encode() + b'\n'
+    return payload
+
+
+def owned_site(folder, files):
+    require(folder.is_dir() and not folder.is_symlink(), 'The guide path is already in use.')
+    expected_dirs = {str(Path(k).parent) for k in files if '/' in k}
+    for key in [STAMP] + [k for k in files if k != STAMP]:
+        path = folder / key
+        require(not path.parent.is_symlink() and path.parent.is_dir(), 'Guide directory mismatch.')
+        require(not path.is_symlink() and path.is_file() and path.stat().st_nlink == 1 and
+                path.stat().st_size == len(files[key]) and path.read_bytes() == files[key],
+                'Guide path is occupied or edited. No unrelated files will be replaced.')
+    require({p.name for p in folder.iterdir()} == expected_dirs | {x for x in files if '/' not in x},
+            'Guide directory contains additional entries.')
+    for name in expected_dirs:
+        require({p.name for p in (folder / name).iterdir()} == {'index.html'}, 'Guide directory changed.')
+
+
+def retire(folder, files):
+    # Never recursively delete an unknown directory. Only unpublish the unchanged release.
+    owned_site(folder, files)
+    with tempfile.TemporaryDirectory(dir=folder.parent, prefix='.mx-retire-') as temp:
+        moved = Path(temp) / 'previous'
+        folder.rename(moved)
+        try:
+            owned_site(moved, files)
+        except BaseException:
+            moved.rename(folder)
+            raise
+
+
+def publish_files(folder, files):
+    if os.path.lexists(folder):
+        owned_site(folder, files)
+        return False
+    with tempfile.TemporaryDirectory(dir=folder.parent, prefix='.mx-build-') as temp:
+        ready = Path(temp) / GUIDE_ROOT
+        ready.mkdir()
+        ready.chmod(0o755)
+        for key, data in files.items():
+            output = ready / key
+            output.parent.mkdir(exist_ok=True)
+            output.parent.chmod(0o755)
+            with output.open('xb') as staged:
+                staged.write(data)
+                staged.flush()
+                os.fchmod(staged.fileno(), 0o644)
+                os.fsync(staged.fileno())
+        owned_site(ready, files)
+        require(not os.path.lexists(folder), 'Destination appeared during installation.')
+        ready.rename(folder)
+    return True
+
+
+def check_public(key):
+    # Check only the new guide URLs, no redirects, cookies, logs or other pages.
+    suffix = key.rsplit('.', 1)[1]
+    target = '/' + GUIDE_ROOT + '/' + (key[:-10] if key.endswith('index.html') else key)
+    connection = http.client.HTTPSConnection('modxnet.com', timeout=9)
+    try:
+        connection.request('GET', target, headers={'Accept-Encoding': 'identity',
+                           'User-Agent': 'ModXNet-Guide-Deploy/3', 'Cache-Control': 'no-cache'})
+        with connection.getresponse() as response:
+            if response.status != 200:
+                return target + ' HTTP ' + str(response.status)
+            if response.headers.get_content_type() not in MEDIA[suffix]:
+                return target + ' MIME'
+            for value in PREFIXES[suffix]:
+                if response.read(1) != bytes([value]):
+                    return target + ' MARKER'
+    except (OSError, http.client.HTTPException):
+        return target + ' CONNECTION'
+    finally:
+        connection.close()
+    return None
+
+
+def confirm_public(files):
+    keys = [x for x in files if x != STAMP]
+    for attempt in range(2):
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            problems = [x for x in pool.map(check_public, keys) if x]
+        if not problems:
+            return
+        if not attempt:
+            time.sleep(2)
+    raise ValueError('Guide URLs could not be confirmed. ' + ', '.join(problems[:3]))
+
+
+def guide_release(root, rev, command):
+    files = public_payload(rev)
+    hooks = (git('cat-file', 'blob', rev + ':seo/catalog-hook.html'),
+             git('cat-file', 'blob', rev + ':seo/guides/catalog-hook-v3.html'))
+    require(hooks[1].count(b'/game-guides/') >= 1 and b'Game Guides' in hooks[1],
+            'Invalid guide entry.')
+    folder = root / GUIDE_ROOT
+    with ExitStack() as stack:
+        handle = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
+        stack.callback(os.close, handle)
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        originals = []
+        for name in TARGETS:
+            fd = os.open(root / name, os.O_NOFOLLOW | os.O_RDONLY | os.O_NONBLOCK)
+            stack.callback(os.close, fd)
+            originals.append(inspect_target(root / name, fd, hooks)[4])
+        require(all(originals), 'Install the verified V2 catalog before adding the guides.')
+        if command == 'guides-rollback':
+            if os.path.lexists(folder):
+                owned_site(folder, files)
+            update(root, hooks, 'rollback', markers=GUIDE_MARKERS, lock=handle)
+            if os.path.lexists(folder):
+                retire(folder, files)
+            os.fsync(handle)
+            print('RESTORED V2 - guide entry and verified guide directory removed.')
+            return
+        require(not git('ls-files', '--', GUIDE_ROOT), 'The guide directory is tracked in this checkout.')
+        created = publish_files(folder, files)
+        try:
+            os.fsync(handle)
+            confirm_public(files)
+            owned_site(folder, files)
+            changed = update(root, hooks, 'apply', markers=GUIDE_MARKERS, lock=handle)
+        except BaseException:
+            if created and all(h == hooks[0] for h in originals):
+                retire(folder, files)
+                os.fsync(handle)
+            raise
+        print('APPLIED V3' if changed or created else 'ALREADY V3',
+              '- 14 guide pages, CSS and sitemap verified over HTTPS. Both catalog templates checked.')
+
+
 def main():
     labels = {'apply': 'APPLIED V2', 'rollback': 'RESTORED V1', 'remove': 'REMOVED'}
     require(len(sys.argv) == 3 and re.fullmatch('[0-9a-f]{40}', sys.argv[1])
-            and sys.argv[2] in labels, 'Expected release SHA and apply, rollback or remove.')
+            and sys.argv[2] in (*labels, 'guides', 'guides-rollback'), 'Expected release SHA and valid action.')
     root = Path(git('rev-parse', '--show-toplevel').decode().strip()).resolve()
     os.chdir(root)
+    if sys.argv[2] in ('guides', 'guides-rollback'):
+        return guide_release(root, sys.argv[1], sys.argv[2])
     hooks = tuple(git('cat-file', 'blob', sys.argv[1] + ':seo/' + name)
                   for name in ('catalog-hook-v1.html', 'catalog-hook.html'))
     action = sys.argv[2]

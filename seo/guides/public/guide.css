@@ -1,0 +1,60 @@
+/* mx-guides-v3 */
+:root{color-scheme:dark;--surface:#151c25;--ink:#f3f6fa;--muted:#b4bfce;--line:#303b4c;--accent:#86eac5;--sky:#abccff}
+*{box-sizing:border-box}
+html{scroll-padding-top:1rem}
+body{background:#0d1219;color:var(--ink);margin:0;font:1rem/1.68 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
+a{color:var(--sky);text-underline-offset:.23em;text-decoration-thickness:1px}
+a:hover{color:var(--accent)}
+a:focus-visible{outline:3px solid var(--accent);outline-offset:5px}
+.wrap{width:min(100% - 2.25rem,67rem);margin-inline:auto}
+header,footer{background:#101720}
+header{border-bottom:1px solid var(--line)}
+header .wrap,footer .wrap,.navline,.crumbs{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem 1.5rem}
+header .wrap,footer .wrap{justify-content:space-between;padding-block:1.05rem}
+header a{color:var(--ink);text-decoration:none;font-size:.91rem;font-weight:580}
+.brand{font-size:1.22rem;font-weight:850;letter-spacing:-.05em}
+.brand span,.label,.type{color:var(--accent)}
+.crumbs,.byline,.ref,footer{font-size:.84rem;color:var(--muted)}
+.crumbs{gap:.4rem .6rem;margin-block:1.1rem 2.2rem}
+.crumbs a{color:var(--muted)}
+.crumbs i{color:#778397;font-style:normal}
+.label,.type{font-size:.73rem;font-weight:720;letter-spacing:.13em;text-transform:uppercase}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{line-height:1.18;letter-spacing:-.036em;text-wrap:balance}
+h1{font-size:clamp(2.1rem,5vw,3.5rem);margin:.65rem 0 1.2rem;max-width:25ch}
+h2{font-size:clamp(1.4rem,3vw,1.92rem);margin-bottom:1rem}
+h3{font-size:1.13rem;letter-spacing:-.017em}
+.lede{font-size:clamp(1.07rem,2.3vw,1.23rem);line-height:1.6;color:#dce6f4;max-width:64ch}
+.byline{margin:1rem 0 0}
+.hero{padding:clamp(1.25rem,4vw,2.5rem);background:linear-gradient(110deg,#182932,#111b24);border:1px solid #2f5153;border-radius:1.1rem}
+main{padding-bottom:3.4rem}
+.jump{margin-top:1.25rem;display:flex;flex-wrap:wrap;gap:.4rem 1.45rem;font-weight:600;font-size:.92rem}
+.jump a{color:var(--accent)}
+.collection{margin:2.6rem 0 0}
+.collection .label{display:block;margin:.2rem 0 .55rem}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.card{border:1px solid var(--line);border-radius:.95rem;background:var(--surface);padding:1.3rem}
+.card a{color:var(--ink);text-decoration-color:#63798e;line-height:1.36}
+.card a:hover{color:var(--accent)}
+.card p{font-size:.95rem;color:var(--muted);margin:.73rem 0 0}
+.choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin-top:1.65rem}
+.choices div{border-top:2px solid var(--line);padding-top:.9rem}
+.choices p{font-size:.95rem;color:var(--muted);margin-top:.5rem}
+.article-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(14rem,17rem);gap:4rem}
+article{max-width:72ch}
+article section{border-top:1px solid var(--line);margin-top:2rem;padding-top:1.75rem}
+article section p{color:#dce4ef;margin-block:1rem}
+.ref{display:flex;flex-wrap:wrap;gap:.45rem 1.1rem;margin-top:1.1rem}
+.ref a{color:var(--muted);font-size:.84rem}
+.ref a:hover{color:var(--accent)}
+aside{padding-top:1rem}
+aside nav{padding:1.1rem 1.25rem;background:var(--surface);border:1px solid var(--line);border-radius:.9rem;margin:0 0 1.2rem}
+aside a{display:block;margin-top:.75rem;font-size:.96rem}
+ol{padding-left:1.28rem;line-height:1.7}
+li{margin-bottom:.8rem;color:#dce4ef;padding-inline-start:.2rem}
+li::marker{color:var(--accent);font-weight:700}
+footer{border-top:1px solid var(--line)}
+footer .wrap{padding-block:1.6rem}
+@media(max-width:52rem){.article-layout{grid-template-columns:1fr;gap:1rem}article{max-width:100%}aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}aside nav{margin:0}.choices{grid-template-columns:1fr}}
+@media(max-width:38rem){.wrap{width:calc(100% - 2rem)}.cards,aside{grid-template-columns:1fr}.navline{gap:1rem}header .wrap{gap:.45rem}.brand{font-size:1.12rem}header a{font-size:.84rem}.crumbs{margin:1rem 0 1.45rem;font-size:.79rem}p,a,h1,h2,h3{overflow-wrap:anywhere}.card{padding:1.1rem}.ref{display:grid;gap:.7rem}}
+@media print{body,header,footer,.hero,aside nav,.card{background:white;color:black}p,a,li,small,span,h1,h2,h3{color:black!important}.article-layout{display:block}.ref a{overflow-wrap:anywhere}.ref a::after{content:" (" attr(href) ")"}}

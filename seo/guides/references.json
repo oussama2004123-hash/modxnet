@@ -1,0 +1,206 @@
+{
+  "sources": {
+    "beam": [
+      "BeamNG • mobile and cloud FAQ",
+      "https://www.beamng.com/game/about/faq/"
+    ],
+    "controls": [
+      "BeamNG • beginner controls",
+      "https://docs.beamng.com/getting_started/beginner-guide/"
+    ],
+    "beampc": [
+      "Steam • BeamNG.drive for PC",
+      "https://store.steampowered.com/app/284160/BeamNGdrive/"
+    ],
+    "steam": [
+      "Valve • Steam Remote Play",
+      "https://store.steampowered.com/remoteplay/"
+    ],
+    "linkios": [
+      "Valve • Steam Link for iPhone and iPad",
+      "https://apps.apple.com/us/app/steam-link/id1246969117"
+    ],
+    "linkand": [
+      "Valve • Steam Link for Android",
+      "https://play.google.com/store/apps/details?hl=en-US&id=com.valvesoftware.steamlink"
+    ],
+    "ets": [
+      "SCS Software • ETS2 game and demo on Steam",
+      "https://store.steampowered.com/app/227300/Euro_Truck_Simulator_2/"
+    ],
+    "etsmobile": [
+      "Holymod • ETS2 on Android",
+      "https://holymod.com/en/ets2/guias/ets2-android-apk/"
+    ],
+    "ac": [
+      "505 Games • 2021 iOS launch announcement",
+      "https://www.gamespress.com/en-US/ASSETTO-CORSA-MOBILE-LAUNCHES-ON-iOS-DEVICES-TODAY"
+    ],
+    "acpc": [
+      "Kunos • Assetto Corsa on Steam",
+      "https://store.steampowered.com/app/244210/Assetto_Corsa/"
+    ],
+    "acmobile": [
+      "Holymod • mobile availability review",
+      "https://holymod.com/en/assetto-corsa/guias/assetto-corsa-mobile-app/"
+    ],
+    "apple": [
+      "Apple • redownloading past purchases",
+      "https://support.apple.com/en-us/102417"
+    ],
+    "mud": [
+      "Focus • MudRunner Mobile",
+      "https://www.focus-entmt.com/en/games/mudrunner-mobile"
+    ],
+    "mudapple": [
+      "Focus • MudRunner on the App Store",
+      "https://apps.apple.com/us/app/mudrunner-mobile/id1465720386"
+    ],
+    "mudandroid": [
+      "Focus • MudRunner on Google Play",
+      "https://play.google.com/store/apps/details?gl=us&hl=en&id=com.focushome.MudRunnerAndroid"
+    ],
+    "snow": [
+      "Saber • SnowRunner platforms and saves",
+      "https://support.saber.games/hc/en/snowrunner/articles/snow-runner-faq-1"
+    ],
+    "snowcloud": [
+      "Xbox • SnowRunner cloud listing",
+      "https://play.xbox.com/products/9N299QJPH574/snowrunner"
+    ],
+    "fh5": [
+      "Xbox • Horizon 5 editions and devices",
+      "https://www.xbox.com/en-US/games/forza-horizon-5"
+    ],
+    "fh6": [
+      "Xbox • Horizon 6 editions and devices",
+      "https://www.xbox.com/en-us/games/forza-horizon-6"
+    ],
+    "fh5stream": [
+      "Xbox • Horizon 5 Standard cloud listing",
+      "https://play.xbox.com/en-us/products/9NKX70BBCDRN/forza-horizon-5-standard-edition"
+    ],
+    "fh6stream": [
+      "Xbox • Horizon 6 cloud listing",
+      "https://play.xbox.com/products/9NR1R1XWLCNB/forza-horizon-6"
+    ],
+    "forza": [
+      "Forza Support • Horizon 6 FAQ",
+      "https://support.forza.net/hc/en-us/articles/48409181275539-Forza-Horizon-6-FAQ"
+    ],
+    "crew": [
+      "Xbox • Motorfest editions and online features",
+      "https://play.xbox.com/products/9NNS41P5J1C7/the-crew-motorfest"
+    ],
+    "cloud": [
+      "Xbox • cloud access and device requirements",
+      "https://www.xbox.com/en-US/cloud-gaming"
+    ],
+    "regions": [
+      "Xbox • supported countries and regions",
+      "https://www.xbox.com/en-us/regions"
+    ],
+    "gta5": [
+      "Rockstar • GTA V PC requirements",
+      "https://support.rockstargames.com/articles/lMQXeP2Z1mN3g9oZiBZFR/grand-theft-auto-v-pc-system-requirements"
+    ],
+    "gta6": [
+      "Rockstar • GTA VI platforms",
+      "https://support.rockstargames.com/articles/4QfG4FmZCf5W1gS8jy4UVT/grand-theft-auto-vi-platform-editions-and-versions"
+    ],
+    "gtastream": [
+      "Rockstar • GTA V Enhanced on Steam",
+      "https://store.steampowered.com/app/3240220/Grand_Theft_Auto_VEnhanced/"
+    ],
+    "gtahelp": [
+      "Pocket Tactics • GTA V on a phone",
+      "https://www.pockettactics.com/gta-v/mobile"
+    ],
+    "watch": [
+      "Ubisoft • Watch Dogs 2 platforms",
+      "https://www.ubisoft.com/en-us/games/watch-dogs-2"
+    ],
+    "watchcloud": [
+      "Xbox • Watch Dogs 2 cloud listing",
+      "https://play.xbox.com/products/BSXLFN5QQZSC/watch-dogs2"
+    ],
+    "miles": [
+      "PlayStation • Miles Morales editions",
+      "https://www.playstation.com/en-us/games/marvels-spider-man-miles-morales/"
+    ],
+    "milespc": [
+      "PlayStation • Miles Morales on Steam",
+      "https://store.steampowered.com/app/1817190/Marvels_SpiderMan_Miles_Morales/"
+    ],
+    "ps": [
+      "Sony • PS Remote Play mobile setup",
+      "https://www.playstation.com/en-us/support/games/playstation-remote-play-on-mobile-devices/"
+    ],
+    "psapp": [
+      "Sony • PS Remote Play and compatible devices",
+      "https://www.playstation.com/en-us/remote-play/"
+    ],
+    "roof": [
+      "Radical Theory • Rooftops & Alleys platforms",
+      "https://www.radical-theory.com/index.php/rooftops-alleys/"
+    ],
+    "roofpc": [
+      "ML MEDIA • Rooftops & Alleys on Steam",
+      "https://store.steampowered.com/app/2703850/ROOFTOPS_ALLEYS_THE_PARKOUR_GAME/"
+    ]
+  },
+  "catalog": [
+    [
+      "BeamNG.drive",
+      "/BeamNG-drive-Mobile/"
+    ],
+    [
+      "Grand Theft Auto V",
+      "/GTA-5-Mobile/"
+    ],
+    [
+      "Assetto Corsa",
+      "/Assetto-Corsa-Mobile/"
+    ],
+    [
+      "Forza Horizon 5",
+      "/Forza-Horizon-5/"
+    ],
+    [
+      "Spintires Mobile",
+      "/Spintires-MudRunner-Mobile/"
+    ],
+    [
+      "Euro Truck Simulator 2",
+      "/ETS-2-Mobile/"
+    ],
+    [
+      "Spider-Man: Miles Morales",
+      "/Spider-Man-Miles-Morales/"
+    ],
+    [
+      "Grand Theft Auto VI",
+      "/Grand-Theft-Auto-VI-Mobile/"
+    ],
+    [
+      "Watch Dogs 2",
+      "/Watchdogs2-Mobile/"
+    ],
+    [
+      "Forza Horizon 6",
+      "/Forza-Horizon-6-Mobile/"
+    ],
+    [
+      "The Crew Motorfest",
+      "/The-Crew-Motorfest-Mobile/"
+    ],
+    [
+      "Rooftops & Alleys",
+      "/Rooftops-Alleys-Mobile/"
+    ],
+    [
+      "SnowRunner",
+      "/SnowRunner-Mobile/"
+    ]
+  ]
+}
